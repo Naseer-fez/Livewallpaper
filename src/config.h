@@ -1,10 +1,13 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <cstddef>
 
 class Config {
 public:
     Config();
+    // Explicit config path is used by isolated tests and temporary profiles.
+    explicit Config(const std::wstring& configFilePath);
     ~Config();
 
     bool Load();
@@ -28,6 +31,9 @@ public:
     int GetFPSLimit() const { return m_fpsLimit; }
     void SetFPSLimit(int fps);
 
+    bool IsMaximumVisualsEnabled() const { return m_maximumVisuals; }
+    void SetMaximumVisualsEnabled(bool enabled) { m_maximumVisuals = enabled; }
+
     void RemoveFromPlaylist(size_t index);
 
 
@@ -40,4 +46,6 @@ private:
     int m_rotationIntervalMinutes = 0;
     int m_idleTimeoutMinutes = 5; // Default to 5 minutes idle timeout
     int m_fpsLimit = 0; // Default to 0 (Unlimited/VSync)
+    bool m_maximumVisuals = true;
+    std::wstring m_configFilePath;
 };

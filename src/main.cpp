@@ -194,6 +194,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     Config config;
     config.Load();
+    auto SaveConfig = [&]() {
+        if (!config.Save()) {
+            LOG_ERROR("Configuration changes could not be saved; they may be lost after restart.");
+        }
+    };
     
     std::wstring videoPath = config.GetVideoPath();
     std::vector<std::wstring> playlist = config.GetPlaylist();
@@ -205,14 +210,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         config.SetVideoPath(videoPath);
         playlist = { videoPath };
         config.SetPlaylist(playlist);
-        config.Save();
+        SaveConfig();
     }
 
     // Migrate old single video config to playlist if playlist is empty
     if (playlist.empty() && !videoPath.empty()) {
         playlist.push_back(videoPath);
         config.SetPlaylist(playlist);
-        config.Save();
+        SaveConfig();
     }
 
     // Provide a default fallback if absolutely nothing is saved
@@ -222,7 +227,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             playlist.push_back(videoPath);
             config.SetVideoPath(videoPath);
             config.SetPlaylist(playlist);
-            config.Save();
+            SaveConfig();
         } else {
             LOG_INFO("No fallback video found in user's Videos folder. Initializing with empty playlist.");
         }
@@ -240,6 +245,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     RenderThreadController renderThread;
     renderThread.SetFPSLimit(config.GetFPSLimit());
+    renderThread.SetMaximumVisuals(config.IsMaximumVisualsEnabled());
     // Load video on dedicated render thread
     if (!renderThread.Start(host.GetHWND(), videoPath)) {
         LOG_ERROR("Failed to start RenderThreadController.");
@@ -273,7 +279,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         if (currentPlaylistItem == prevItem) return;
         std::wstring nextVideo = playlist[currentPlaylistItem];
         config.SetVideoPath(nextVideo);
-        config.Save();
+        SaveConfig();
         renderThread.RequestChangeVideo(nextVideo);
         lastTransitionTime = GetTickCount64();
         LOG_INFO("Transitioned to next video: %ls (index: %zu)", nextVideo.c_str(), currentPlaylistItem);
@@ -288,7 +294,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             currentPlaylistItem = 0;
             config.SetPlaylist(playlist);
             config.SetVideoPath(L"");
-            config.Save();
+            SaveConfig();
             trayIcon.UpdatePlaylistSize(0);
             renderThread.RequestChangeVideo(L"");
             return;
@@ -311,7 +317,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         }
         
         config.SetPlaylist(playlist);
-        config.Save();
+        SaveConfig();
         trayIcon.UpdatePlaylistSize(playlist.size());
     });
 
@@ -322,6 +328,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         trayIcon.UpdateRotationInterval(config.GetRotationIntervalMinutes());
         trayIcon.UpdatePlaylistSize(playlist.size());
         trayIcon.UpdateFPSLimit(config.GetFPSLimit());
+        trayIcon.UpdateMaximumVisuals(config.IsMaximumVisualsEnabled());
         
         trayIcon.SetChangeVideoCallback([&](const std::wstring& newPath) {
             if (Utils::ValidateFilePath(newPath)) {
@@ -331,7 +338,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                 
                 config.SetVideoPath(newPath);
                 config.SetPlaylist(playlist);
-                config.Save();
+                SaveConfig();
                 
                 trayIcon.UpdatePlaylistSize(playlist.size());
                 renderThread.RequestChangeVideo(newPath);
@@ -342,7 +349,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         
         trayIcon.SetTogglePauseCallback([&](bool isPaused) {
             config.SetPaused(isPaused);
-            config.Save();
+            SaveConfig();
             bool effectivePause = config.IsPaused() || isSystemPowerPaused;
             renderThread.SetPaused(effectivePause);
         });
@@ -356,13 +363,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             if (Utils::ValidateFilePath(newPath)) {
                 playlist.push_back(newPath);
                 config.SetPlaylist(playlist);
-                config.Save();
+                SaveConfig();
                 trayIcon.UpdatePlaylistSize(playlist.size());
                 
                 if (playlist.size() == 1) {
                     currentPlaylistItem = 0;
                     config.SetVideoPath(newPath);
-                    config.Save();
+                    SaveConfig();
                     renderThread.RequestChangeVideo(newPath);
                 }
                 LOG_INFO("Added video to playlist: %ls", newPath.c_str());
@@ -376,7 +383,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             currentPlaylistItem = 0;
             config.SetPlaylist(playlist);
             config.SetVideoPath(L"");
-            config.Save();
+            SaveConfig();
             trayIcon.UpdatePlaylistSize(0);
             renderThread.RequestChangeVideo(L"");
             LOG_INFO("Playlist cleared.");
@@ -392,7 +399,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
         trayIcon.SetIntervalCallback([&](int minutes) {
             config.SetRotationIntervalMinutes(minutes);
-            config.Save();
+            SaveConfig();
             trayIcon.UpdateRotationInterval(minutes);
             lastTransitionTime = GetTickCount64(); // Reset timer on interval change
             LOG_INFO("Rotation interval updated to %d minutes", minutes);
@@ -400,10 +407,18 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
         trayIcon.SetFPSLimitCallback([&](int fps) {
             config.SetFPSLimit(fps);
-            config.Save();
+            SaveConfig();
             trayIcon.UpdateFPSLimit(fps);
             renderThread.SetFPSLimit(fps);
             LOG_INFO("FPS limit updated to %d", fps);
+        });
+
+        trayIcon.SetMaximumVisualsCallback([&](bool enabled) {
+            config.SetMaximumVisualsEnabled(enabled);
+            SaveConfig();
+            trayIcon.UpdateMaximumVisuals(enabled);
+            renderThread.SetMaximumVisuals(enabled);
+            LOG_INFO("Maximum visuals mode %s", enabled ? "enabled" : "disabled");
         });
 
         trayIcon.SetDisplayChangeCallback([&]() {

@@ -2,12 +2,14 @@
 #include "utils.h"
 #include <windows.h>
 #include <vector>
+#include <string>
 
 Config::Config() {}
+Config::Config(const std::wstring& configFilePath) : m_configFilePath(configFilePath) {}
 Config::~Config() {}
 
 std::wstring Config::GetConfigFilePath() const {
-    return Utils::GetAppDataPath() + L"\\config.ini";
+    return m_configFilePath.empty() ? Utils::GetAppDataPath() + L"\\config.ini" : m_configFilePath;
 }
 
 bool Config::Load() {
@@ -31,8 +33,11 @@ bool Config::Load() {
 
     m_playlist.clear();
     if (!playlistStr.empty()) {
-        size_t start = 0;
-        size_t end = playlistStr.find_first_of(L"|,");
+        const bool version2 = playlistStr.rfind(L"v2:", 0) == 0;
+        size_t playlistStart = version2 ? 3 : 0;
+        const wchar_t* delimiters = version2 ? L"|" : L"|,";
+        size_t start = playlistStart;
+        size_t end = playlistStr.find_first_of(delimiters, start);
         while (end != std::wstring::npos) {
             std::wstring item = playlistStr.substr(start, end - start);
             if (!item.empty()) {
@@ -43,7 +48,7 @@ bool Config::Load() {
                 }
             }
             start = end + 1;
-            end = playlistStr.find_first_of(L"|,", start);
+            end = playlistStr.find_first_of(delimiters, start);
         }
         std::wstring lastItem = playlistStr.substr(start);
         if (!lastItem.empty()) {
@@ -58,40 +63,93 @@ bool Config::Load() {
     m_rotationIntervalMinutes = GetPrivateProfileIntW(L"Settings", L"RotationInterval", 0, path.c_str());
     m_idleTimeoutMinutes = GetPrivateProfileIntW(L"Settings", L"IdleTimeout", 5, path.c_str());
     m_fpsLimit = GetPrivateProfileIntW(L"Settings", L"FPSLimit", 0, path.c_str());
+    // Existing config files have no MaximumVisuals key; default them to the requested mode.
+    m_maximumVisuals = GetPrivateProfileIntW(L"Settings", L"MaximumVisuals", 1, path.c_str()) != 0;
 
     return true;
 }
 
 bool Config::Save() {
     std::wstring path = GetConfigFilePath();
+    if (path.empty()) return false;
+    const size_t separator = path.find_last_of(L"\\/");
+    std::wstring directory = separator == std::wstring::npos
+        ? Utils::GetAppDataPath()
+        : path.substr(0, separator);
+    if (directory.empty()) return false;
+    if (!CreateDirectoryW(directory.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+        return false;
+    }
+    // Keep an .ini suffix so the Win32 profile API persists its writes before
+    // the temporary file is atomically promoted to the configured path.
+    const std::wstring tempPath = path + L".tmp.ini";
     
-    WritePrivateProfileStringW(L"Settings", L"VideoPath", m_videoPath.c_str(), path.c_str());
-    WritePrivateProfileStringW(L"Settings", L"Paused", m_isPaused ? L"1" : L"0", path.c_str());
+    auto write = [&](const wchar_t* key, const wchar_t* value) {
+        return WritePrivateProfileStringW(L"Settings", key, value, tempPath.c_str()) != FALSE;
+    };
+
+    if (!write(L"VideoPath", m_videoPath.c_str()) ||
+        !write(L"Paused", m_isPaused ? L"1" : L"0")) {
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed writing temporary config file.");
+        return false;
+    }
 
     // Save Playlist
-    std::wstring joinedPlaylist;
+    std::wstring joinedPlaylist = L"v2:";
     for (size_t i = 0; i < m_playlist.size(); ++i) {
         joinedPlaylist += m_playlist[i];
         if (i + 1 < m_playlist.size()) {
             joinedPlaylist += L"|";
         }
     }
-    WritePrivateProfileStringW(L"Settings", L"Playlist", joinedPlaylist.c_str(), path.c_str());
+    if (!write(L"Playlist", joinedPlaylist.c_str())) {
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed writing playlist.");
+        return false;
+    }
 
     // Save Rotation Interval
     wchar_t intervalStr[32];
     swprintf_s(intervalStr, L"%d", m_rotationIntervalMinutes);
-    WritePrivateProfileStringW(L"Settings", L"RotationInterval", intervalStr, path.c_str());
+    if (!write(L"RotationInterval", intervalStr)) {
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed writing rotation interval.");
+        return false;
+    }
 
     // Save Idle Timeout
     wchar_t idleStr[32];
     swprintf_s(idleStr, L"%d", m_idleTimeoutMinutes);
-    WritePrivateProfileStringW(L"Settings", L"IdleTimeout", idleStr, path.c_str());
+    if (!write(L"IdleTimeout", idleStr)) {
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed writing idle timeout.");
+        return false;
+    }
 
     // Save FPS Limit
     wchar_t fpsStr[32];
     swprintf_s(fpsStr, L"%d", m_fpsLimit);
-    WritePrivateProfileStringW(L"Settings", L"FPSLimit", fpsStr, path.c_str());
+    if (!write(L"FPSLimit", fpsStr)) {
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed writing FPS limit.");
+        return false;
+    }
+
+    if (!write(L"MaximumVisuals", m_maximumVisuals ? L"1" : L"0")) {
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed writing MaximumVisuals.");
+        return false;
+    }
+
+    // Flush the profile API's cache before atomically replacing the live file.
+    if (!WritePrivateProfileStringW(nullptr, nullptr, nullptr, nullptr) ||
+        !MoveFileExW(tempPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DWORD error = GetLastError();
+        DeleteFileW(tempPath.c_str());
+        LOG_ERROR("Config::Save failed committing config file. Win32 error: %lu", error);
+        return false;
+    }
 
     return true;
 }
