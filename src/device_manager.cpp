@@ -18,7 +18,7 @@ bool DeviceManager::Initialize() {
         D3D_FEATURE_LEVEL_10_1,
         D3D_FEATURE_LEVEL_10_0
     };
-    D3D_FEATURE_LEVEL supportedLevel;
+    D3D_FEATURE_LEVEL supportedLevel = D3D_FEATURE_LEVEL_11_0;
     UINT creationFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT; 
 #ifdef _DEBUG
     creationFlags |= D3D11_CREATE_DEVICE_DEBUG;
@@ -31,26 +31,10 @@ bool DeviceManager::Initialize() {
 
     LOG_INFO("DeviceManager::Initialize: Attempting D3D11 device creation. Driver Type = %d, Flags = 0x%08X", driverType, creationFlags);
 
-    HRESULT hr = D3D11CreateDevice(
-        NULL,
-        driverType,
-        NULL,
-        creationFlags,
-        featureLevels,
-        ARRAYSIZE(featureLevels),
-        D3D11_SDK_VERSION,
-        &m_d3dDevice,
-        &supportedLevel,
-        &m_d3dContext
-    );
-
-    LOG_INFO("DeviceManager::Initialize: Device creation outcome: HRESULT = 0x%08X, Supported Feature Level = 0x%04X", hr, supportedLevel);
-
-    if (FAILED(hr) && driverType == D3D_DRIVER_TYPE_HARDWARE) {
-        LOG_WARN("Hardware D3D11 Device creation failed (HRESULT: 0x%08X). Falling back to WARP driver...", hr);
-        hr = D3D11CreateDevice(
+    auto createDevice = [&](D3D_DRIVER_TYPE type) {
+        HRESULT result = D3D11CreateDevice(
             NULL,
-            D3D_DRIVER_TYPE_WARP,
+            type,
             NULL,
             creationFlags,
             featureLevels,
@@ -60,6 +44,43 @@ bool DeviceManager::Initialize() {
             &supportedLevel,
             &m_d3dContext
         );
+
+        // The D3D11.0 runtime rejects a feature-level list containing 11_1
+        // with E_INVALIDARG, even when a lower feature level is supported.
+        if (result == E_INVALIDARG) {
+            m_d3dContext.Reset();
+            m_d3dDevice.Reset();
+            const D3D_FEATURE_LEVEL downlevelFeatureLevels[] = {
+                D3D_FEATURE_LEVEL_11_0,
+                D3D_FEATURE_LEVEL_10_1,
+                D3D_FEATURE_LEVEL_10_0
+            };
+            LOG_WARN("D3D11CreateDevice rejected feature level 11_1; retrying without it.");
+            result = D3D11CreateDevice(
+                NULL,
+                type,
+                NULL,
+                creationFlags,
+                downlevelFeatureLevels,
+                ARRAYSIZE(downlevelFeatureLevels),
+                D3D11_SDK_VERSION,
+                &m_d3dDevice,
+                &supportedLevel,
+                &m_d3dContext
+            );
+        }
+        return result;
+    };
+
+    HRESULT hr = createDevice(driverType);
+
+    LOG_INFO("DeviceManager::Initialize: Device creation outcome: HRESULT = 0x%08X, Supported Feature Level = 0x%04X", hr, supportedLevel);
+
+    if (FAILED(hr) && driverType == D3D_DRIVER_TYPE_HARDWARE) {
+        LOG_WARN("Hardware D3D11 Device creation failed (HRESULT: 0x%08X). Falling back to WARP driver...", hr);
+        m_d3dContext.Reset();
+        m_d3dDevice.Reset();
+        hr = createDevice(D3D_DRIVER_TYPE_WARP);
         LOG_INFO("DeviceManager::Initialize: WARP device creation outcome: HRESULT = 0x%08X, Supported Feature Level = 0x%04X", hr, supportedLevel);
     }
 

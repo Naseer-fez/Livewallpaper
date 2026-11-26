@@ -400,7 +400,10 @@ void VideoDecoder::DecodingThreadProc() {
             PropVariantClear(&var);
 
             if (FAILED(hr)) {
-                LOG_ERROR("SetCurrentPosition(0) failed. HRESULT: 0x%08X", hr);
+                LOG_ERROR("SetCurrentPosition(0) failed. Stopping decode instead of retrying EOS. HRESULT: 0x%08X", hr);
+                m_videoLoaded.store(false, std::memory_order_release);
+                m_runThread.store(false, std::memory_order_release);
+                break;
             }
             continue;
         }
@@ -412,10 +415,7 @@ void VideoDecoder::DecodingThreadProc() {
                 hr == static_cast<HRESULT>(0xC00D3EA2L) ||
                 hr == DXGI_ERROR_DEVICE_RESET ||
                 hr == DXGI_ERROR_DEVICE_REMOVED) {
-                LOG_WARN("VideoDecoder: Hardware device invalidated or reset (0x%08X). Resetting token & flagging device loss...", hr);
-                if (m_pDeviceManager && m_pDevice) {
-                    m_pDeviceManager->ResetDevice(m_pDevice, m_deviceResetToken);
-                }
+                LOG_WARN("VideoDecoder: Hardware device invalidated or reset (0x%08X). Flagging device loss for pipeline recreation...", hr);
                 m_deviceLost.store(true, std::memory_order_release);
             }
             Timer::PreciseSleep(10.0);
