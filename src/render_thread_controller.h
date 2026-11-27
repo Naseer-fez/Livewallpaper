@@ -3,6 +3,7 @@
 #include <string>
 #include <thread>
 #include <memory>
+#include <atomic>
 #include <vector>
 #include "device_manager.h"
 #include "swap_chain_manager.h"
@@ -30,6 +31,7 @@ public:
     void SetPaused(bool paused);
     void SetThrottled(bool throttled);
     void SetFPSLimit(int fpsLimit);
+    void SetMaximumVisuals(bool enabled);
 
 private:
     void ThreadProc();
@@ -57,4 +59,9 @@ private:
     void* m_shaderHost = nullptr; // Opaque Rust pointer
     bool m_screenCleared = false;
     bool m_firstFrameMilestoneLogged = false;
+    bool m_pipelineInitialized = false; // Render-thread owned
+    ULONGLONG m_nextPipelineRetryTick = 0; // Render-thread owned
+    DWORD m_pipelineRetryDelayMs = 1000; // Render-thread owned, capped at 30 seconds
+    std::atomic<bool> m_maximumVisuals{ true };
+    HRESULT m_lastRenderError = S_OK; // Render-thread owned; suppress repeated identical errors
 };
