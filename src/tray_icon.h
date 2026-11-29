@@ -22,12 +22,14 @@ public:
     void SetNextVideoCallback(std::function<void()> cb);
     void SetIntervalCallback(std::function<void(int)> cb);
     void SetFPSLimitCallback(std::function<void(int)> cb);
+    void SetMaximumVisualsCallback(std::function<void(bool)> cb);
     void SetDisplayChangeCallback(std::function<void()> cb);
 
     void UpdatePauseState(bool isPaused);
     void UpdateRotationInterval(int minutes);
     void UpdatePlaylistSize(size_t size);
     void UpdateFPSLimit(int fps);
+    void UpdateMaximumVisuals(bool enabled);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -42,6 +44,7 @@ private:
     int m_rotationIntervalMinutes = 0;
     size_t m_playlistSize = 0;
     int m_fpsLimit = 0;
+    bool m_maximumVisuals = true;
 
     std::function<void(const std::wstring&)> m_onChangeVideo;
     std::function<void(bool)> m_onTogglePause;
@@ -54,5 +57,6 @@ private:
     std::function<void()> m_onNextVideo;
     std::function<void(int)> m_onSetInterval;
     std::function<void(int)> m_onSetFPSLimit;
+    std::function<void(bool)> m_onSetMaximumVisuals;
     std::function<void()> m_onDisplayChange;
 };

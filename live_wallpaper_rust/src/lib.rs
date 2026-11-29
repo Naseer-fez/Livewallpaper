@@ -426,6 +426,8 @@ pub unsafe extern "system" fn init_shader_host(
             return E_POINTER;
         }
 
+        unsafe { *out_host = std::ptr::null_mut(); }
+
         if !out_error_buffer.is_null() && error_buffer_len > 0 {
             unsafe { *out_error_buffer = 0; }
         }

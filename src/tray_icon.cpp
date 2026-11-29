@@ -23,6 +23,7 @@
 #define IDM_FPS_60 1021
 #define IDM_FPS_30 1022
 #define IDM_FPS_15 1023
+#define IDM_MAXIMUM_VISUALS 1024
 
 TrayIcon::TrayIcon() {}
 
@@ -62,7 +63,8 @@ bool TrayIcon::Initialize(HINSTANCE hInstance) {
     nid.uID = IDI_TRAY_ICON;
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
-    nid.hIcon = LoadIconW(NULL, IDI_APPLICATION); // Use default app icon for now
+    nid.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(1));
+    if (!nid.hIcon) nid.hIcon = LoadIconW(NULL, IDI_APPLICATION);
     wcscpy_s(nid.szTip, L"Live Wallpaper Engine");
 
     if (!Shell_NotifyIconW(NIM_ADD, &nid)) {
@@ -127,6 +129,10 @@ void TrayIcon::SetFPSLimitCallback(std::function<void(int)> cb) {
     m_onSetFPSLimit = cb;
 }
 
+void TrayIcon::SetMaximumVisualsCallback(std::function<void(bool)> cb) {
+    m_onSetMaximumVisuals = cb;
+}
+
 void TrayIcon::UpdatePauseState(bool isPaused) {
     m_isPaused = isPaused;
 }
@@ -141,6 +147,10 @@ void TrayIcon::UpdatePlaylistSize(size_t size) {
 
 void TrayIcon::UpdateFPSLimit(int fps) {
     m_fpsLimit = fps;
+}
+
+void TrayIcon::UpdateMaximumVisuals(bool enabled) {
+    m_maximumVisuals = enabled;
 }
 
 void TrayIcon::ShowContextMenu() {
@@ -186,11 +196,14 @@ void TrayIcon::ShowContextMenu() {
     InsertMenuW(hFPSMenu, -1, MF_BYPOSITION | MF_STRING | checkFps15, IDM_FPS_15, L"15 FPS");
 
     HMENU hMenu = CreatePopupMenu();
-    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_POPUP, (UINT_PTR)hPlaylistMenu, L"Playlist");
-    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_POPUP, (UINT_PTR)hFPSMenu, L"FPS Limit");
+    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_POPUP, (UINT_PTR)hPlaylistMenu, L"Playlist and rotation");
+    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_POPUP, (UINT_PTR)hFPSMenu, L"Rendering performance");
+    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING | (m_maximumVisuals ? MF_CHECKED : MF_UNCHECKED),
+                IDM_MAXIMUM_VISUALS, L"Maximum visuals");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_CHANGE_VIDEO, L"Change Video...");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TOGGLE_PAUSE, m_isPaused ? L"Resume" : L"Pause");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
+    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING | MF_GRAYED, 0, L"Display handling: automatic on display changes");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_EXIT, L"Exit");
 
     // Required for the menu to disappear when clicking outside
@@ -248,6 +261,10 @@ void TrayIcon::ShowContextMenu() {
             break;
         case IDM_FPS_15:
             if (m_onSetFPSLimit) m_onSetFPSLimit(15);
+            break;
+        case IDM_MAXIMUM_VISUALS:
+            m_maximumVisuals = !m_maximumVisuals;
+            if (m_onSetMaximumVisuals) m_onSetMaximumVisuals(m_maximumVisuals);
             break;
     }
 }
@@ -369,7 +386,8 @@ void TrayIcon::RecreateTrayIcon() {
     nid.uID = IDI_TRAY_ICON;
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
-    nid.hIcon = LoadIconW(NULL, IDI_APPLICATION); // Use default app icon
+    nid.hIcon = LoadIconW(m_hInstance, MAKEINTRESOURCEW(1));
+    if (!nid.hIcon) nid.hIcon = LoadIconW(NULL, IDI_APPLICATION);
     wcscpy_s(nid.szTip, L"Live Wallpaper Engine");
 
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
