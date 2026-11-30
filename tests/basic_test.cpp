@@ -3,8 +3,63 @@
 #include "../src/spsc_ring_buffer.h"
 #include "../src/playlist_manager.h"
 #include "../src/render_state_machine.h"
+#include "../src/config.h"
+#include "../src/render_cadence.h"
+#include <windows.h>
 #include <string>
 #include <vector>
+
+namespace {
+std::wstring CreateTemporaryConfigPath() {
+    wchar_t tempDirectory[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, tempDirectory)) return {};
+    wchar_t uniqueName[MAX_PATH] = {};
+    if (!GetTempFileNameW(tempDirectory, L"LWT", 0, uniqueName)) return {};
+    DeleteFileW(uniqueName);
+    if (!CreateDirectoryW(uniqueName, nullptr)) return {};
+    return std::wstring(uniqueName) + L"\\config.ini";
+}
+}
+
+TEST(LiveWallpaperTests, MaximumVisualsDefaultsOnForExistingConfig) {
+    const std::wstring configPath = CreateTemporaryConfigPath();
+    ASSERT_FALSE(configPath.empty());
+    ASSERT_TRUE(WritePrivateProfileStringW(L"Settings", L"FPSLimit", L"30", configPath.c_str()));
+
+    Config config(configPath);
+    ASSERT_TRUE(config.Load());
+    EXPECT_TRUE(config.IsMaximumVisualsEnabled());
+    EXPECT_EQ(config.GetFPSLimit(), 30);
+
+    DeleteFileW(configPath.c_str());
+    const size_t separator = configPath.find_last_of(L'\\');
+    RemoveDirectoryW(configPath.substr(0, separator).c_str());
+}
+
+TEST(LiveWallpaperTests, MaximumVisualsConfigRoundTripUsesTemporaryProfile) {
+    const std::wstring configPath = CreateTemporaryConfigPath();
+    ASSERT_FALSE(configPath.empty());
+
+    Config config(configPath);
+    ASSERT_TRUE(config.Load());
+    config.SetMaximumVisualsEnabled(false);
+    ASSERT_TRUE(config.Save());
+
+    Config reloaded(configPath);
+    ASSERT_TRUE(reloaded.Load());
+    EXPECT_FALSE(reloaded.IsMaximumVisualsEnabled());
+
+    DeleteFileW(configPath.c_str());
+    const size_t separator = configPath.find_last_of(L'\\');
+    RemoveDirectoryW(configPath.substr(0, separator).c_str());
+}
+
+TEST(LiveWallpaperTests, MaximumVisualsSelectsBoundedOcclusionWait) {
+    EXPECT_EQ(GetOcclusionWaitMilliseconds(false, true), 0u);
+    EXPECT_EQ(GetOcclusionWaitMilliseconds(false, false), 0u);
+    EXPECT_EQ(GetOcclusionWaitMilliseconds(true, true), 16u);
+    EXPECT_EQ(GetOcclusionWaitMilliseconds(true, false), 1000u);
+}
 
 TEST(LiveWallpaperTests, FilePathValidation) {
     EXPECT_FALSE(Utils::ValidateFilePath(L""));

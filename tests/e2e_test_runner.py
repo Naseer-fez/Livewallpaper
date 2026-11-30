@@ -23,7 +23,15 @@ class LiveWallpaperE2ETest(unittest.TestCase):
     def setUpClass(cls):
         # Locate application paths
         cls.app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        cls.exe_path = os.path.join(cls.app_dir, "LiveWallpaper.exe")
+        build_exe = os.path.join(cls.app_dir, "build", "LiveWallpaper.exe")
+        release_exe = os.path.join(cls.app_dir, "build", "Release", "LiveWallpaper.exe")
+        root_exe = os.path.join(cls.app_dir, "LiveWallpaper.exe")
+        if os.path.exists(build_exe):
+            cls.exe_path = build_exe
+        elif os.path.exists(release_exe):
+            cls.exe_path = release_exe
+        else:
+            cls.exe_path = root_exe
         
         # Get AppData location
         cls.appdata_path = os.path.join(os.environ.get("APPDATA", ""), "LiveWallpaper")

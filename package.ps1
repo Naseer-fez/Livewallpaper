@@ -3,6 +3,16 @@ $ErrorActionPreference = 'Stop'
 $ProjectDir = $PSScriptRoot
 $ReleaseDir = Join-Path -Path $ProjectDir -ChildPath "ReleasePackage"
 $ZipFile = Join-Path -Path $ProjectDir -ChildPath "LiveWallpaper_Release.zip"
+$BuildOutputDir = Join-Path $ProjectDir "build"
+if (!(Test-Path (Join-Path $BuildOutputDir "LiveWallpaper.exe")) -and
+    (Test-Path (Join-Path $BuildOutputDir "Release\LiveWallpaper.exe"))) {
+    $BuildOutputDir = Join-Path $BuildOutputDir "Release"
+}
+$ApplicationExe = Join-Path $BuildOutputDir "LiveWallpaper.exe"
+$ShaderDll = Join-Path $BuildOutputDir "live_wallpaper_rust.dll"
+if (!(Test-Path $ApplicationExe -PathType Leaf) -or !(Test-Path $ShaderDll -PathType Leaf)) {
+    throw "Build outputs are missing from '$BuildOutputDir'. Build LiveWallpaper before packaging."
+}
 
 Write-Host "Creating Release folder..."
 if (Test-Path $ReleaseDir) {
@@ -11,8 +21,8 @@ if (Test-Path $ReleaseDir) {
 New-Item -Path $ReleaseDir -ItemType Directory | Out-Null
 
 Write-Host "Copying executable and DLLs..."
-Copy-Item -Path (Join-Path $ProjectDir "LiveWallpaper.exe") -Destination $ReleaseDir
-Copy-Item -Path (Join-Path $ProjectDir "live_wallpaper_rust.dll") -Destination $ReleaseDir
+Copy-Item -Path $ApplicationExe -Destination $ReleaseDir
+Copy-Item -Path $ShaderDll -Destination $ReleaseDir
 
 # Bundle D3DCompiler_47.dll — required for runtime shader compilation.
 # This DLL may NOT exist on fresh/clean Windows installs, causing silent render failure.
@@ -24,12 +34,12 @@ if (Test-Path $d3dCompilerPath) {
     Write-Host "WARNING: D3DCompiler_47.dll not found in System32! Shader compilation will fail on target." -ForegroundColor Yellow
 }
 
-Write-Host "Copying shaders (if any exist)..."
-$hlslFiles = Get-ChildItem -Path $ProjectDir -Filter "*.hlsl" -File
-if ($hlslFiles.Count -gt 0) {
-    foreach ($file in $hlslFiles) {
-        Copy-Item -Path $file.FullName -Destination $ReleaseDir
-    }
+Write-Host "Copying sample shaders..."
+$ShaderSourceDir = Join-Path $ProjectDir "shaders"
+if (Test-Path $ShaderSourceDir) {
+    $ShaderPackageDir = Join-Path $ReleaseDir "shaders"
+    New-Item -Path $ShaderPackageDir -ItemType Directory -Force | Out-Null
+    Copy-Item -Path (Join-Path $ShaderSourceDir "*") -Destination $ShaderPackageDir -Recurse
 }
 
 Write-Host "Copying README..."

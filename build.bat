@@ -1,51 +1,46 @@
 @echo off
-echo Stopping running instances of LiveWallpaper...
-taskkill /f /im LiveWallpaper.exe 2>nul
+setlocal
+pushd "%~dp0"
+
+echo Configuring LiveWallpaper...
+if not exist "build\CMakeCache.txt" (
+    where ninja >nul 2>nul
+    if not errorlevel 1 (
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    ) else (
+        cmake -S . -B build
+    )
+) else (
+    cmake -S . -B build
+)
+if errorlevel 1 goto :failed
 
 echo.
-echo Configuring CMake...
-cmake -S . -B build
+echo Building Release executable and Rust shader library...
+cmake --build build --config Release --target LiveWallpaper
+if errorlevel 1 goto :failed
 
-echo.
-echo Building project in Release mode...
-cmake --build build --config Release
-if %ERRORLEVEL% neq 0 (
-    echo Build failed!
-    pause
-    exit /b %ERRORLEVEL%
+set "BUILD_OUTPUT_DIR=build"
+if not exist "build\LiveWallpaper.exe" if exist "build\Release\LiveWallpaper.exe" set "BUILD_OUTPUT_DIR=build\Release"
+
+if not exist "%BUILD_OUTPUT_DIR%\LiveWallpaper.exe" (
+    echo Build completed without producing LiveWallpaper.exe.
+    goto :failed
+)
+if not exist "%BUILD_OUTPUT_DIR%\live_wallpaper_rust.dll" (
+    echo Build completed without producing live_wallpaper_rust.dll.
+    goto :failed
 )
 
 echo.
-echo Copying executable to root directory...
-copy /y "build\LiveWallpaper.exe" "LiveWallpaper.exe"
-if %ERRORLEVEL% neq 0 (
-    echo Failed to copy LiveWallpaper.exe to root directory!
-    pause
-    exit /b %ERRORLEVEL%
-)
+echo Build succeeded: %CD%\%BUILD_OUTPUT_DIR%\LiveWallpaper.exe
+popd
+exit /b 0
 
+:failed
+set "BUILD_EXIT_CODE=%ERRORLEVEL%"
+if "%BUILD_EXIT_CODE%"=="0" set "BUILD_EXIT_CODE=1"
 echo.
-echo Building Rust Direct3D 11 Shader Host library...
-cd live_wallpaper_rust
-cargo build --release
-if %ERRORLEVEL% neq 0 (
-    echo Rust library build failed!
-    cd ..
-    pause
-    exit /b %ERRORLEVEL%
-)
-cd ..
-
-echo.
-echo Copying live_wallpaper_rust.dll to root directory...
-copy /y "live_wallpaper_rust\target\release\live_wallpaper_rust.dll" "live_wallpaper_rust.dll"
-if %ERRORLEVEL% neq 0 (
-    echo Failed to copy live_wallpaper_rust.dll to root directory!
-    pause
-    exit /b %ERRORLEVEL%
-)
-
-
-echo.
-echo Build completed successfully! LiveWallpaper.exe is now in the root directory.
-pause
+echo Build failed with exit code %BUILD_EXIT_CODE%.
+popd
+exit /b %BUILD_EXIT_CODE%

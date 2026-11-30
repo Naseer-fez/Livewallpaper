@@ -60,7 +60,7 @@ set(SOURCES
     src/diagnostics.cpp
 )
 
-add_executable(LiveWallpaper WIN32 ${SOURCES})
+add_executable(LiveWallpaper WIN32 ${SOURCES} src/live_wallpaper.rc)
 
 # Windows Specific Linker settings and library dependencies
 target_link_libraries(LiveWallpaper PRIVATE
@@ -119,13 +119,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy
         ${CMAKE_CURRENT_SOURCE_DIR}/live_wallpaper_rust/target/release/live_wallpaper_rust.dll
         $<TARGET_FILE_DIR:LiveWallpaper>/live_wallpaper_rust.dll
-    COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_FILE:LiveWallpaper>
-        ${CMAKE_CURRENT_SOURCE_DIR}/LiveWallpaper.exe
-    COMMAND ${CMAKE_COMMAND} -E copy
-        ${CMAKE_CURRENT_SOURCE_DIR}/live_wallpaper_rust/target/release/live_wallpaper_rust.dll
-        ${CMAKE_CURRENT_SOURCE_DIR}/live_wallpaper_rust.dll
-    COMMENT "Building Rust DLL and copying to output directory"
+    COMMENT "Building Rust DLL and copying it beside the application"
 )
 
 # Basic C++ Unit Test Scaffolding
@@ -134,6 +128,7 @@ add_executable(LiveWallpaperTests
     src/utils.cpp 
     src/playlist_manager.cpp 
     src/synchronization_manager.cpp
+    src/config.cpp
 )
 target_link_libraries(LiveWallpaperTests gtest_main shlwapi)
 if(NOT MSVC)

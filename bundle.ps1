@@ -33,6 +33,19 @@ if (!(Test-Path $InputExe)) {
     exit 1
 }
 
+foreach ($dll in $Config.dlls) {
+    $DllPath = Join-Path $BuildDir $dll
+    if (!(Test-Path $DllPath -PathType Leaf)) {
+        Write-Host "[ERROR] Required bundle file not found: $DllPath" -ForegroundColor Red
+        exit 1
+    }
+}
+
+# Never accept a stale output from an earlier run as the result of this pack.
+if (Test-Path $OutputExe) {
+    Remove-Item -LiteralPath $OutputExe -Force
+}
+
 # Dynamically generate the .evb XML string
 $evbXml = @"
 <?xml version="1.0" encoding="windows-1251"?>
@@ -76,9 +89,20 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+if (!(Test-Path $OutputExe -PathType Leaf) -or (Get-Item -LiteralPath $OutputExe).Length -eq 0) {
+    Write-Host "[ERROR] Packager reported success but output executable is missing: $OutputExe" -ForegroundColor Red
+    Remove-Item -LiteralPath $EvbFile -Force
+    exit 1
+}
+
 Write-Host "[INFO] Replacing original executable with the bundled version..."
-Remove-Item -Path $InputExe -Force
-Move-Item -Path $OutputExe -Destination $InputExe -Force
+try {
+    [System.IO.File]::Replace($OutputExe, $InputExe, $null)
+} catch {
+    Write-Host "[ERROR] Could not replace input executable; the original was preserved: $_" -ForegroundColor Red
+    Remove-Item -LiteralPath $EvbFile -Force
+    exit 1
+}
 
 Write-Host "[INFO] Cleaning up virtualized DLLs from the folder..."
 foreach ($dll in $Config.dlls) {
